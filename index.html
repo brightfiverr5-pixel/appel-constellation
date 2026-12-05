@@ -31,6 +31,13 @@ nav{display:flex;border-top:1px solid var(--line)}
 nav button{flex:1;background:none;color:var(--fg);opacity:.5;border-radius:0;margin:0;padding:10px}
 nav button.on{opacity:1;border-top:2px solid var(--acc2)}
 .trialbar{background:var(--card);border:1px solid var(--acc2);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:10px}
+.videogrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.videogrid video{width:100%;border-radius:10px;background:#000;max-height:160px;object-fit:cover}
+#localvideo-wrap{position:relative}
+#localvideo-wrap video{border:2px solid var(--acc2)}
+.callbar{display:flex;gap:8px;margin-bottom:10px}
+.callbar button{width:auto;flex:1;margin:0}
+.paywall{background:#2a1430;border:1px solid #ff5a3c;border-radius:10px;padding:14px;margin-bottom:10px}
 label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 .hidden{display:none}
 </style>
@@ -91,12 +98,22 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 <div class="screen" id="screen-chat">
   <button class="secondary" onclick="showScreen('home')" style="width:auto;padding:6px 12px;margin-bottom:8px">⟵ Retour</button>
   <div id="chat-with" style="font-weight:bold;margin-bottom:8px"></div>
+  <div class="videogrid hidden" id="call-videos-1to1">
+    <div id="localvideo-wrap"><video id="localvideo" autoplay playsinline muted></video></div>
+    <video id="remotevideo" autoplay playsinline></video>
+  </div>
+  <div class="callbar hidden" id="callbar-active">
+    <button class="secondary" onclick="hangUp()">📴 Raccrocher</button>
+  </div>
   <div id="chatlist"></div>
   <div class="inputbar">
     <input id="msg-input" placeholder="Écris dans ta langue...">
     <button onclick="sendMsg()">➤</button>
   </div>
-  <button class="secondary" onclick="startCall()" style="margin-top:8px">📞 Appeler (bientôt disponible)</button>
+  <div class="callbar">
+    <button class="secondary" onclick="startCall(false)">📞 Vocal</button>
+    <button class="secondary" onclick="startCall(true)">🎥 Vidéo</button>
+  </div>
 </div>
 
 <!-- ÉCRAN : Réunion -->
@@ -115,12 +132,19 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
       <div>Code : <b id="meet-code-display"></b></div>
       <button class="secondary" style="width:auto;padding:6px 12px" onclick="shareMeeting()">Partager</button>
     </div>
+    <div class="videogrid" id="call-videos-meet"></div>
+    <div class="callbar">
+      <button class="secondary" onclick="joinMeetCall(false)">📞 Rejoindre (vocal)</button>
+      <button class="secondary" onclick="joinMeetCall(true)">🎥 Rejoindre (vidéo)</button>
+    </div>
+    <div class="callbar hidden" id="meetcallbar-active">
+      <button class="secondary" onclick="leaveMeetCall()">📴 Quitter l'appel</button>
+    </div>
     <div id="chatlist-meet"></div>
     <div class="inputbar">
       <input id="meet-msg-input" placeholder="Écris dans ta langue...">
       <button onclick="sendMeetMsg()">➤</button>
     </div>
-    <button class="secondary" onclick="startCall()" style="margin-top:8px">📞 Appel de groupe (bientôt disponible)</button>
   </div>
 </div>
 
@@ -141,8 +165,15 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
     <input id="cfg-pay" placeholder="https://...">
     <label>Service de traduction (adresse)</label>
     <input id="cfg-translate" placeholder="https://ton-service-traduction...">
+    <label>Nouveau code créateur (laisse vide pour ne pas changer)</label>
+    <input id="cfg-newcode" placeholder="Nouveau code secret">
     <button onclick="saveAdmin()">Enregistrer</button>
     <p id="admin-saved" style="font-size:12px;color:#7cffb2"></p>
+    <hr style="border-color:var(--line);margin:16px 0">
+    <label>Débloquer un abonné manuellement (code à 6 chiffres du client qui a payé)</label>
+    <input id="cfg-subscribe-email" placeholder="Ex: 649414">
+    <button class="secondary" onclick="markSubscribedByCode()">Marquer comme abonné</button>
+    <p id="sub-saved" style="font-size:12px;color:#7cffb2"></p>
   </div>
 </div>
 
@@ -155,7 +186,7 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, setDoc, getDoc, deleteDoc, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ⚠️ À REMPLACER par la configuration de ton projet Firebase "appel-constellation"
 const firebaseConfig = {
@@ -194,21 +225,33 @@ onAuthStateChanged(auth, async function(user){
   }
 });
 
+window.canLaunchCall = true;
+window.payInfo = { price:"15 €/an", payLink:"" };
 async function checkTrial(data){
   const bar = document.getElementById("trialbar");
-  if(!data.createdAt){ bar.textContent = ""; return; }
+  if(!data.createdAt){ bar.textContent = ""; window.canLaunchCall = true; return; }
   const cfgSnap = await getDoc(doc(db,"config","app"));
   const trialDays = cfgSnap.exists() ? (cfgSnap.data().trialDays||7) : 7;
+  if(cfgSnap.exists()){ window.payInfo.price = cfgSnap.data().price || window.payInfo.price; window.payInfo.payLink = cfgSnap.data().payLink || ""; }
   const created = data.createdAt.toDate ? data.createdAt.toDate() : new Date(data.createdAt);
   const diffDays = Math.floor((Date.now()-created.getTime())/86400000);
   const left = trialDays - diffDays;
   if(data.subscribed){
-    bar.textContent = "✅ Abonnement actif";
+    bar.textContent = "✅ Abonnement actif — tu peux lancer des appels";
+    window.canLaunchCall = true;
   } else if(left > 0){
-    bar.textContent = "🎁 Essai gratuit : " + left + " jour(s) restant(s)";
+    bar.textContent = "🎁 Essai gratuit : " + left + " jour(s) restant(s) (appels illimités pendant l'essai)";
+    window.canLaunchCall = true;
   } else {
-    bar.textContent = "⏰ Essai terminé — abonne-toi pour continuer à discuter";
+    bar.textContent = "⏰ Essai terminé — abonne-toi (" + window.payInfo.price + ") pour LANCER des appels. Tu peux toujours discuter et RECEVOIR des appels gratuitement.";
+    window.canLaunchCall = false;
   }
+}
+function requirePaidToLaunch(){
+  if(window.canLaunchCall) return true;
+  const link = window.payInfo.payLink;
+  alert("Pour lancer un appel ou une réunion, il faut un abonnement (" + window.payInfo.price + ").\n" + (link ? "Paiement : " + link : "Le lien de paiement n'est pas encore configuré."));
+  return false;
 }
 
 window.doSignup = async function(){
@@ -323,13 +366,93 @@ window.sendMsg = async function(){
   });
 };
 
-window.startCall = function(){
-  alert("Les appels vocaux arrivent dans la prochaine étape de l'application.");
+// --- Moteur d'appel (WebRTC), réutilisé pour le 1-à-1 et les réunions ---
+const ICE = { iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}] };
+window.activePeers = {}; // docId -> {pc, stream}
+window.localStream = null;
+
+async function getLocalStream(withVideo){
+  if(window.localStream){
+    window.localStream.getVideoTracks().forEach(t=>t.stop());
+  }
+  window.localStream = await navigator.mediaDevices.getUserMedia({ audio:true, video: withVideo ? { facingMode:"user" } : false });
+  return window.localStream;
+}
+
+async function openPeer(docId, isCaller, remoteVideoEl){
+  const callRef = doc(db,"calls",docId);
+  const pc = new RTCPeerConnection(ICE);
+  window.localStream.getTracks().forEach(t=>pc.addTrack(t, window.localStream));
+  const remoteStream = new MediaStream();
+  if(remoteVideoEl) remoteVideoEl.srcObject = remoteStream;
+  pc.ontrack = function(e){ e.streams[0].getTracks().forEach(t=>remoteStream.addTrack(t)); };
+  pc.onicecandidate = function(e){
+    if(e.candidate){
+      updateDoc(callRef, { [isCaller?"candA":"candB"]: arrayUnion(JSON.stringify(e.candidate)) }).catch(()=>{});
+    }
+  };
+  window.activePeers[docId] = { pc, remoteStream };
+
+  if(isCaller){
+    await setDoc(callRef, { candA:[], candB:[] }, { merge:true });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await setDoc(callRef, { offer: JSON.stringify(offer) }, { merge:true });
+  }
+
+  let answered = false, seenA = 0, seenB = 0;
+  onSnapshot(callRef, async function(snap){
+    if(!snap.exists()) return;
+    const d = snap.data();
+    if(!isCaller && d.offer && !pc.currentRemoteDescription){
+      await pc.setRemoteDescription(JSON.parse(d.offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await setDoc(callRef, { answer: JSON.stringify(answer) }, { merge:true });
+    }
+    if(isCaller && d.answer && !answered){
+      answered = true;
+      await pc.setRemoteDescription(JSON.parse(d.answer));
+    }
+    const remoteCands = isCaller ? (d.candB||[]) : (d.candA||[]);
+    const seen = isCaller ? seenB : seenA;
+    for(let i=seen;i<remoteCands.length;i++){
+      try{ await pc.addIceCandidate(JSON.parse(remoteCands[i])); }catch(e){}
+    }
+    if(isCaller) seenB = remoteCands.length; else seenA = remoteCands.length;
+  });
+  return pc;
+}
+
+function closePeer(docId){
+  const p = window.activePeers[docId];
+  if(p){ p.pc.close(); delete window.activePeers[docId]; }
+  deleteDoc(doc(db,"calls",docId)).catch(()=>{});
+}
+
+// --- Appel 1-à-1 (depuis le chat) ---
+window.startCall = async function(withVideo){
+  if(!requirePaidToLaunch()) return;
+  if(!window.currentChatId) return;
+  await getLocalStream(withVideo);
+  document.getElementById("localvideo").srcObject = window.localStream;
+  document.getElementById("call-videos-1to1").classList.remove("hidden");
+  document.getElementById("callbar-active").classList.remove("hidden");
+  const docId = "chat__" + window.currentChatId;
+  await openPeer(docId, true, document.getElementById("remotevideo"));
+};
+window.hangUp = function(){
+  const docId = "chat__" + window.currentChatId;
+  closePeer(docId);
+  if(window.localStream) window.localStream.getTracks().forEach(t=>t.stop());
+  document.getElementById("call-videos-1to1").classList.add("hidden");
+  document.getElementById("callbar-active").classList.add("hidden");
 };
 
 // --- Réunion à plusieurs ---
 window.currentMeet = null;
 window.createMeeting = async function(){
+  if(!requirePaidToLaunch()) return;
   const code = String(Math.floor(1000 + Math.random()*9000));
   await setDoc(doc(db,"meetings",code), { createdBy: window.currentUser.email, createdAt: serverTimestamp() });
   enterMeeting(code);
@@ -362,6 +485,52 @@ function enterMeeting(code){
     list.scrollTop = list.scrollHeight;
   });
 }
+// --- Appel de groupe (réunion), plusieurs personnes ---
+window.meetPeers = {};
+window.joinMeetCall = async function(withVideo){
+  if(!requirePaidToLaunch()) return;
+  const code = window.currentMeet;
+  if(!code) return;
+  await getLocalStream(withVideo);
+  const grid = document.getElementById("call-videos-meet");
+  grid.innerHTML = "";
+  const myTile = document.createElement("video");
+  myTile.autoplay = true; myTile.playsInline = true; myTile.muted = true; myTile.srcObject = window.localStream;
+  grid.appendChild(myTile);
+  document.getElementById("meetcallbar-active").classList.remove("hidden");
+
+  await setDoc(doc(db,"meetings",code,"participants",window.currentUser.uid), { email: window.currentUser.email, joinedAt: serverTimestamp() });
+
+  onSnapshot(collection(db,"meetings",code,"participants"), function(snap){
+    snap.docChanges().forEach(function(change){
+      const otherUid = change.doc.id;
+      if(otherUid === window.currentUser.uid) return;
+      const pairDocId = "meet__" + code + "__" + [window.currentUser.uid, otherUid].sort().join("-");
+      if(change.type === "added" && !window.meetPeers[pairDocId]){
+        const vid = document.createElement("video");
+        vid.autoplay = true; vid.playsInline = true;
+        grid.appendChild(vid);
+        const isCaller = window.currentUser.uid < otherUid;
+        openPeer(pairDocId, isCaller, vid).then(function(pc){ window.meetPeers[pairDocId] = { pc, vid }; });
+      }
+      if(change.type === "removed" && window.meetPeers[pairDocId]){
+        window.meetPeers[pairDocId].vid.remove();
+        closePeer(pairDocId);
+        delete window.meetPeers[pairDocId];
+      }
+    });
+  });
+};
+window.leaveMeetCall = async function(){
+  const code = window.currentMeet;
+  if(code){ await deleteDoc(doc(db,"meetings",code,"participants",window.currentUser.uid)).catch(()=>{}); }
+  Object.keys(window.meetPeers).forEach(function(id){ closePeer(id); });
+  window.meetPeers = {};
+  if(window.localStream) window.localStream.getTracks().forEach(t=>t.stop());
+  document.getElementById("call-videos-meet").innerHTML = "";
+  document.getElementById("meetcallbar-active").classList.add("hidden");
+};
+
 window.shareMeeting = function(){
   const code = window.currentMeet;
   const text = "Rejoins ma réunion sur Appel Constellation, code : " + code;
@@ -414,9 +583,20 @@ window.saveAdmin = async function(){
     payLink: document.getElementById("cfg-pay").value,
     translateUrl: document.getElementById("cfg-translate").value
   };
+  const newCode = document.getElementById("cfg-newcode").value.trim();
+  if(newCode){ data.adminCode = newCode; }
   await setDoc(doc(db,"config","app"), data, { merge:true });
   translateUrl = data.translateUrl;
-  document.getElementById("admin-saved").textContent = "Enregistré ✅";
+  document.getElementById("cfg-newcode").value = "";
+  document.getElementById("admin-saved").textContent = newCode ? "Enregistré ✅ (nouveau code créateur actif)" : "Enregistré ✅";
+};
+
+window.markSubscribedByCode = async function(){
+  const code = document.getElementById("cfg-subscribe-email").value.trim();
+  const snap = await getDoc(doc(db,"codes",code));
+  if(!snap.exists()){ document.getElementById("sub-saved").textContent = "Code introuvable."; return; }
+  await setDoc(doc(db,"users",snap.data().uid), { subscribed: true }, { merge:true });
+  document.getElementById("sub-saved").textContent = "✅ " + snap.data().email + " est maintenant abonné.";
 };
 </script>
 </body>
