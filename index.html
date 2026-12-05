@@ -44,6 +44,10 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 
 <!-- ÉCRAN : Connexion -->
 <div class="screen on" id="screen-auth">
+  <div style="text-align:center;margin-bottom:14px">
+    <img src="fondateur.jpg" alt="Fondateur" style="width:110px;height:110px;object-fit:cover;border-radius:50%;border:2px solid var(--acc2)">
+    <p style="font-size:12px;opacity:.7;margin:6px 0 0">Une vision portée par le fondateur</p>
+  </div>
   <label>E-mail</label>
   <input type="email" id="auth-email" placeholder="ton@email.com">
   <label>Mot de passe</label>
@@ -73,9 +77,13 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 <!-- ÉCRAN : Liste des conversations -->
 <div class="screen" id="screen-home">
   <div class="trialbar" id="trialbar"></div>
+  <div class="trialbar" style="border-color:var(--acc)">Ton code : <b id="my-code" style="font-size:18px;letter-spacing:2px"></b>
+    <button class="secondary" style="width:auto;padding:4px 10px;margin:4px 0 0" onclick="shareMyCode()">Partager mon code</button>
+  </div>
   <h3>Tes conversations</h3>
-  <input id="newcontact" placeholder="E-mail du contact à ajouter">
+  <input id="newcontact" placeholder="Code de la personne (ex: 482913)">
   <button onclick="startChat()">Démarrer une conversation</button>
+  <button class="secondary" onclick="showScreen('meet')">👥 Réunion à plusieurs</button>
   <div id="conv-list" style="margin-top:16px"></div>
 </div>
 
@@ -89,6 +97,31 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
     <button onclick="sendMsg()">➤</button>
   </div>
   <button class="secondary" onclick="startCall()" style="margin-top:8px">📞 Appeler (bientôt disponible)</button>
+</div>
+
+<!-- ÉCRAN : Réunion -->
+<div class="screen" id="screen-meet">
+  <button class="secondary" onclick="showScreen('home')" style="width:auto;padding:6px 12px;margin-bottom:8px">⟵ Retour</button>
+  <div id="meet-setup">
+    <h3>👥 Réunion à plusieurs</h3>
+    <p style="font-size:13px;opacity:.7">Crée une réunion ou rejoins-en une avec un code. Chacun parle/écrit dans sa langue, tout le monde comprend dans la sienne.</p>
+    <button onclick="createMeeting()">Créer une réunion</button>
+    <label>Ou rejoindre avec un code</label>
+    <input id="meet-code-input" placeholder="Ex: 4821">
+    <button class="secondary" onclick="joinMeeting()">Rejoindre</button>
+  </div>
+  <div id="meet-room" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>Code : <b id="meet-code-display"></b></div>
+      <button class="secondary" style="width:auto;padding:6px 12px" onclick="shareMeeting()">Partager</button>
+    </div>
+    <div id="chatlist-meet"></div>
+    <div class="inputbar">
+      <input id="meet-msg-input" placeholder="Écris dans ta langue...">
+      <button onclick="sendMeetMsg()">➤</button>
+    </div>
+    <button class="secondary" onclick="startCall()" style="margin-top:8px">📞 Appel de groupe (bientôt disponible)</button>
+  </div>
 </div>
 
 <!-- ÉCRAN : Espace créateur -->
@@ -151,6 +184,7 @@ onAuthStateChanged(auth, async function(user){
     if(prof.exists() && prof.data().lang){
       window.myLang = prof.data().lang;
       await checkTrial(prof.data());
+      await ensureMyCode();
       showScreen("home");
     } else {
       showScreen("lang");
@@ -195,8 +229,35 @@ window.saveLang = async function(){
   const lang = document.getElementById("lang-select").value;
   window.myLang = lang;
   await setDoc(doc(db,"users",window.currentUser.uid), { lang: lang }, { merge:true });
+  await ensureMyCode();
   showScreen("home");
 };
+
+async function ensureMyCode(){
+  const prof = await getDoc(doc(db,"users",window.currentUser.uid));
+  let code = prof.exists() ? prof.data().code : null;
+  if(!code){
+    code = String(Math.floor(100000 + Math.random()*900000));
+    await setDoc(doc(db,"codes",code), { uid: window.currentUser.uid, email: window.currentUser.email });
+    await setDoc(doc(db,"users",window.currentUser.uid), { code: code }, { merge:true });
+  }
+  document.getElementById("my-code").textContent = code;
+  return code;
+}
+window.shareMyCode = function(){
+  const code = document.getElementById("my-code").textContent;
+  const text = "Ajoute-moi sur Appel Constellation avec mon code : " + code;
+  if(navigator.share){ navigator.share({ text: text }); } else { alert(text); }
+};
+
+["auth-pass","auth-email"].forEach(function(id){
+  document.getElementById(id).addEventListener("keyup", function(e){ if(e.key==="Enter") doLogin(); });
+});
+document.getElementById("newcontact").addEventListener("keyup", function(e){ if(e.key==="Enter") startChat(); });
+document.getElementById("msg-input").addEventListener("keyup", function(e){ if(e.key==="Enter") sendMsg(); });
+document.getElementById("admin-code").addEventListener("keyup", function(e){ if(e.key==="Enter") checkAdmin(); });
+document.getElementById("meet-code-input").addEventListener("keyup", function(e){ if(e.key==="Enter") joinMeeting(); });
+document.getElementById("meet-msg-input").addEventListener("keyup", function(e){ if(e.key==="Enter") sendMeetMsg(); });
 
 window.showScreen = function(name){
   document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
@@ -205,12 +266,15 @@ window.showScreen = function(name){
 
 // --- Conversations ---
 window.startChat = async function(){
-  const email = document.getElementById("newcontact").value.trim();
-  if(!email) return;
+  const code = document.getElementById("newcontact").value.trim();
+  if(!code) return;
+  const snap = await getDoc(doc(db,"codes",code));
+  if(!snap.exists()){ alert("Ce code n'existe pas."); return; }
+  const email = snap.data().email;
   window.currentPartner = email;
   const chatId = [window.currentUser.email, email].sort().join("__").replace(/[^a-zA-Z0-9_@.]/g,"_");
   window.currentChatId = chatId;
-  document.getElementById("chat-with").textContent = "💬 " + email;
+  document.getElementById("chat-with").textContent = "💬 " + email + " (code " + code + ")";
   showScreen("chat");
   listenChat(chatId);
 };
@@ -261,6 +325,67 @@ window.sendMsg = async function(){
 
 window.startCall = function(){
   alert("Les appels vocaux arrivent dans la prochaine étape de l'application.");
+};
+
+// --- Réunion à plusieurs ---
+window.currentMeet = null;
+window.createMeeting = async function(){
+  const code = String(Math.floor(1000 + Math.random()*9000));
+  await setDoc(doc(db,"meetings",code), { createdBy: window.currentUser.email, createdAt: serverTimestamp() });
+  enterMeeting(code);
+};
+window.joinMeeting = async function(){
+  const code = document.getElementById("meet-code-input").value.trim();
+  if(!code) return;
+  const snap = await getDoc(doc(db,"meetings",code));
+  if(!snap.exists()){ alert("Code introuvable."); return; }
+  enterMeeting(code);
+};
+function enterMeeting(code){
+  window.currentMeet = code;
+  document.getElementById("meet-setup").classList.add("hidden");
+  document.getElementById("meet-room").classList.remove("hidden");
+  document.getElementById("meet-code-display").textContent = code;
+  const q = query(collection(db,"meetings",code,"messages"), orderBy("ts"));
+  onSnapshot(q, function(snap){
+    const list = document.getElementById("chatlist-meet");
+    list.innerHTML = "";
+    snap.forEach(function(d){
+      const m = d.data();
+      const mine = m.from === window.currentUser.email;
+      const div = document.createElement("div");
+      div.className = "msg " + (mine ? "me":"them");
+      div.innerHTML = (mine ? m.text : (m.translations && m.translations[window.myLang] ? m.translations[window.myLang] : m.text))
+        + "<small>" + m.from + "</small>";
+      list.appendChild(div);
+    });
+    list.scrollTop = list.scrollHeight;
+  });
+}
+window.shareMeeting = function(){
+  const code = window.currentMeet;
+  const text = "Rejoins ma réunion sur Appel Constellation, code : " + code;
+  if(navigator.share){ navigator.share({ text: text }); } else { alert(text); }
+};
+window.sendMeetMsg = async function(){
+  const input = document.getElementById("meet-msg-input");
+  const text = input.value.trim();
+  if(!text || !window.currentMeet) return;
+  input.value = "";
+  let translations = {};
+  if(translateUrl){
+    try{
+      const res = await fetch(translateUrl, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ text: text, from: window.myLang })
+      });
+      const data = await res.json();
+      translations = data.translations || {};
+    }catch(e){}
+  }
+  await addDoc(collection(db,"meetings",window.currentMeet,"messages"), {
+    from: window.currentUser.email, text: text, translations: translations, ts: serverTimestamp()
+  });
 };
 
 // --- Espace créateur ---
