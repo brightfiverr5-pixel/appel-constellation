@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Appel Constellation</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a0a1f">
+<style>
+:root{--bg:#0a0a1f;--fg:#eef1ff;--card:#141433;--acc:#6c5ce7;--acc2:#00d4ff;--line:#2a2a55}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;height:100%}
+#app{max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+header{padding:16px;text-align:center;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+header p{margin:4px 0 0;font-size:12px;opacity:.6}
+.screen{flex:1;padding:16px;display:none}
+.screen.on{display:block}
+input,select,button,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:15px;margin-bottom:10px}
+button{background:linear-gradient(90deg,var(--acc),var(--acc2));border:none;font-weight:bold;color:#fff}
+button.secondary{background:var(--card);border:1px solid var(--line);color:var(--fg)}
+.msg{padding:8px 12px;border-radius:12px;margin-bottom:8px;max-width:80%;font-size:14px}
+.msg.me{background:var(--acc);margin-left:auto}
+.msg.them{background:var(--card);border:1px solid var(--line)}
+.msg small{display:block;opacity:.6;font-size:10px;margin-top:4px}
+#chatlist{flex:1;overflow-y:auto;display:flex;flex-direction:column;padding:12px 0}
+.inputbar{display:flex;gap:8px}
+.inputbar input{margin:0}
+.inputbar button{width:auto;padding:12px 18px;margin:0}
+nav{display:flex;border-top:1px solid var(--line)}
+nav button{flex:1;background:none;color:var(--fg);opacity:.5;border-radius:0;margin:0;padding:10px}
+nav button.on{opacity:1;border-top:2px solid var(--acc2)}
+.trialbar{background:var(--card);border:1px solid var(--acc2);border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:10px}
+label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>✨ Appel Constellation</h1>
+<p>Discute et appelle, chacun dans sa langue</p>
+</header>
+
+<!-- ÉCRAN : Connexion -->
+<div class="screen on" id="screen-auth">
+  <label>E-mail</label>
+  <input type="email" id="auth-email" placeholder="ton@email.com">
+  <label>Mot de passe</label>
+  <input type="password" id="auth-pass" placeholder="••••••••">
+  <button onclick="doLogin()">Se connecter</button>
+  <button class="secondary" onclick="doSignup()">Créer un compte</button>
+  <p id="auth-msg" style="font-size:12px;color:#ff8080"></p>
+</div>
+
+<!-- ÉCRAN : Choix de la langue -->
+<div class="screen" id="screen-lang">
+  <h3>Choisis ta langue</h3>
+  <p style="font-size:13px;opacity:.7">Tout ce que tu reçois (messages, appels) sera traduit dans cette langue.</p>
+  <select id="lang-select">
+    <option value="fr">Français</option>
+    <option value="en">English</option>
+    <option value="es">Español</option>
+    <option value="zh">中文</option>
+    <option value="ar">العربية</option>
+    <option value="pt">Português</option>
+    <option value="de">Deutsch</option>
+    <option value="ee">Ewe</option>
+  </select>
+  <button onclick="saveLang()">Continuer</button>
+</div>
+
+<!-- ÉCRAN : Liste des conversations -->
+<div class="screen" id="screen-home">
+  <div class="trialbar" id="trialbar"></div>
+  <h3>Tes conversations</h3>
+  <input id="newcontact" placeholder="E-mail du contact à ajouter">
+  <button onclick="startChat()">Démarrer une conversation</button>
+  <div id="conv-list" style="margin-top:16px"></div>
+</div>
+
+<!-- ÉCRAN : Chat -->
+<div class="screen" id="screen-chat">
+  <button class="secondary" onclick="showScreen('home')" style="width:auto;padding:6px 12px;margin-bottom:8px">⟵ Retour</button>
+  <div id="chat-with" style="font-weight:bold;margin-bottom:8px"></div>
+  <div id="chatlist"></div>
+  <div class="inputbar">
+    <input id="msg-input" placeholder="Écris dans ta langue...">
+    <button onclick="sendMsg()">➤</button>
+  </div>
+  <button class="secondary" onclick="startCall()" style="margin-top:8px">📞 Appeler (bientôt disponible)</button>
+</div>
+
+<!-- ÉCRAN : Espace créateur -->
+<div class="screen" id="screen-admin">
+  <h3>🔒 Espace créateur</h3>
+  <div id="admin-locked">
+    <label>Code créateur</label>
+    <input type="password" id="admin-code" placeholder="Code secret">
+    <button onclick="checkAdmin()">Entrer</button>
+  </div>
+  <div id="admin-panel" class="hidden">
+    <label>Jours d'essai gratuit</label>
+    <input id="cfg-trial" type="number" value="7">
+    <label>Prix abonnement / an</label>
+    <input id="cfg-price" value="15 €">
+    <label>Lien de paiement</label>
+    <input id="cfg-pay" placeholder="https://...">
+    <label>Service de traduction (adresse)</label>
+    <input id="cfg-translate" placeholder="https://ton-service-traduction...">
+    <button onclick="saveAdmin()">Enregistrer</button>
+    <p id="admin-saved" style="font-size:12px;color:#7cffb2"></p>
+  </div>
+</div>
+
+<nav>
+  <button onclick="showScreen('home')" id="nav-home">🏠 Accueil</button>
+  <button onclick="showScreen('admin')" id="nav-admin">🔒 Créateur</button>
+</nav>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ⚠️ À REMPLACER par la configuration de ton projet Firebase "appel-constellation"
+const firebaseConfig = {
+  apiKey: "AIzaSyBH0Fn3qz5TMhOwtrR1AV4V6yb_jovWFo8",
+  authDomain: "appel-constellation.firebaseapp.com",
+  projectId: "appel-constellation",
+  storageBucket: "appel-constellation.firebasestorage.app",
+  messagingSenderId: "905518624499",
+  appId: "1:905518624499:web:83e9336223d4943f395186"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+window.currentUser = null;
+window.myLang = "fr";
+window.currentChatId = null;
+window.currentPartner = null;
+let translateUrl = "";
+let cfgLoaded = false;
+
+onAuthStateChanged(auth, async function(user){
+  if(user){
+    window.currentUser = user;
+    const prof = await getDoc(doc(db,"users",user.uid));
+    if(prof.exists() && prof.data().lang){
+      window.myLang = prof.data().lang;
+      await checkTrial(prof.data());
+      showScreen("home");
+    } else {
+      showScreen("lang");
+    }
+  } else {
+    showScreen("auth");
+  }
+});
+
+async function checkTrial(data){
+  const bar = document.getElementById("trialbar");
+  if(!data.createdAt){ bar.textContent = ""; return; }
+  const cfgSnap = await getDoc(doc(db,"config","app"));
+  const trialDays = cfgSnap.exists() ? (cfgSnap.data().trialDays||7) : 7;
+  const created = data.createdAt.toDate ? data.createdAt.toDate() : new Date(data.createdAt);
+  const diffDays = Math.floor((Date.now()-created.getTime())/86400000);
+  const left = trialDays - diffDays;
+  if(data.subscribed){
+    bar.textContent = "✅ Abonnement actif";
+  } else if(left > 0){
+    bar.textContent = "🎁 Essai gratuit : " + left + " jour(s) restant(s)";
+  } else {
+    bar.textContent = "⏰ Essai terminé — abonne-toi pour continuer à discuter";
+  }
+}
+
+window.doSignup = async function(){
+  const email = document.getElementById("auth-email").value;
+  const pass = document.getElementById("auth-pass").value;
+  try{
+    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+    await setDoc(doc(db,"users",cred.user.uid), { email: email, createdAt: serverTimestamp() });
+  }catch(e){ document.getElementById("auth-msg").textContent = e.message; }
+};
+window.doLogin = async function(){
+  const email = document.getElementById("auth-email").value;
+  const pass = document.getElementById("auth-pass").value;
+  try{ await signInWithEmailAndPassword(auth, email, pass); }
+  catch(e){ document.getElementById("auth-msg").textContent = e.message; }
+};
+window.saveLang = async function(){
+  const lang = document.getElementById("lang-select").value;
+  window.myLang = lang;
+  await setDoc(doc(db,"users",window.currentUser.uid), { lang: lang }, { merge:true });
+  showScreen("home");
+};
+
+window.showScreen = function(name){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
+  document.getElementById("screen-"+name).classList.add("on");
+};
+
+// --- Conversations ---
+window.startChat = async function(){
+  const email = document.getElementById("newcontact").value.trim();
+  if(!email) return;
+  window.currentPartner = email;
+  const chatId = [window.currentUser.email, email].sort().join("__").replace(/[^a-zA-Z0-9_@.]/g,"_");
+  window.currentChatId = chatId;
+  document.getElementById("chat-with").textContent = "💬 " + email;
+  showScreen("chat");
+  listenChat(chatId);
+};
+
+function listenChat(chatId){
+  const q = query(collection(db,"chats",chatId,"messages"), orderBy("ts"));
+  onSnapshot(q, function(snap){
+    const list = document.getElementById("chatlist");
+    list.innerHTML = "";
+    snap.forEach(function(d){
+      const m = d.data();
+      const mine = m.from === window.currentUser.email;
+      const div = document.createElement("div");
+      div.className = "msg " + (mine ? "me":"them");
+      div.innerHTML = (mine ? m.text : (m.translations && m.translations[window.myLang] ? m.translations[window.myLang] : m.text))
+        + "<small>" + m.from + "</small>";
+      list.appendChild(div);
+    });
+    list.scrollTop = list.scrollHeight;
+  });
+}
+
+window.sendMsg = async function(){
+  const input = document.getElementById("msg-input");
+  const text = input.value.trim();
+  if(!text || !window.currentChatId) return;
+  input.value = "";
+  // Traduction : si un service est configuré, on l'appelle ; sinon le texte original est gardé.
+  let translations = {};
+  if(translateUrl){
+    try{
+      const res = await fetch(translateUrl, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ text: text, from: window.myLang })
+      });
+      const data = await res.json();
+      translations = data.translations || {};
+    }catch(e){ /* le service de traduction n'est pas encore configuré */ }
+  }
+  await addDoc(collection(db,"chats",window.currentChatId,"messages"), {
+    from: window.currentUser.email,
+    text: text,
+    translations: translations,
+    ts: serverTimestamp()
+  });
+};
+
+window.startCall = function(){
+  alert("Les appels vocaux arrivent dans la prochaine étape de l'application.");
+};
+
+// --- Espace créateur ---
+window.checkAdmin = async function(){
+  const code = document.getElementById("admin-code").value;
+  const snap = await getDoc(doc(db,"config","app"));
+  const realCode = snap.exists() ? snap.data().adminCode : "1234";
+  if(code === realCode){
+    document.getElementById("admin-locked").classList.add("hidden");
+    document.getElementById("admin-panel").classList.remove("hidden");
+    if(snap.exists()){
+      const d = snap.data();
+      if(d.trialDays) document.getElementById("cfg-trial").value = d.trialDays;
+      if(d.price) document.getElementById("cfg-price").value = d.price;
+      if(d.payLink) document.getElementById("cfg-pay").value = d.payLink;
+      if(d.translateUrl){ document.getElementById("cfg-translate").value = d.translateUrl; translateUrl = d.translateUrl; }
+    }
+  } else {
+    alert("Code incorrect.");
+  }
+};
+window.saveAdmin = async function(){
+  const data = {
+    trialDays: parseInt(document.getElementById("cfg-trial").value)||7,
+    price: document.getElementById("cfg-price").value,
+    payLink: document.getElementById("cfg-pay").value,
+    translateUrl: document.getElementById("cfg-translate").value
+  };
+  await setDoc(doc(db,"config","app"), data, { merge:true });
+  translateUrl = data.translateUrl;
+  document.getElementById("admin-saved").textContent = "Enregistré ✅";
+};
+</script>
+</body>
+</html>
