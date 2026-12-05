@@ -103,6 +103,7 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
     <video id="remotevideo" autoplay playsinline></video>
   </div>
   <div class="callbar hidden" id="callbar-active">
+    <button class="secondary" onclick="toggleVoiceTranslate('chat')" id="voicetr-btn-1to1">🗣️ Traduction vocale : non</button>
     <button class="secondary" onclick="hangUp()">📴 Raccrocher</button>
   </div>
   <div id="chatlist"></div>
@@ -138,6 +139,7 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
       <button class="secondary" onclick="joinMeetCall(true)">🎥 Rejoindre (vidéo)</button>
     </div>
     <div class="callbar hidden" id="meetcallbar-active">
+      <button class="secondary" onclick="toggleVoiceTranslate('meet')" id="voicetr-btn-meet">🗣️ Traduction vocale : non</button>
       <button class="secondary" onclick="leaveMeetCall()">📴 Quitter l'appel</button>
     </div>
     <div id="chatlist-meet"></div>
@@ -159,8 +161,8 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
   <div id="admin-panel" class="hidden">
     <label>Jours d'essai gratuit</label>
     <input id="cfg-trial" type="number" value="7">
-    <label>Prix abonnement / an</label>
-    <input id="cfg-price" value="15 €">
+    <label>Prix abonnement / mois</label>
+    <input id="cfg-price" value="15 €/mois">
     <label>Lien de paiement</label>
     <input id="cfg-pay" placeholder="https://...">
     <label>Service de traduction (adresse)</label>
@@ -226,7 +228,7 @@ onAuthStateChanged(auth, async function(user){
 });
 
 window.canLaunchCall = true;
-window.payInfo = { price:"15 €/an", payLink:"" };
+window.payInfo = { price:"15 €/mois", payLink:"" };
 async function checkTrial(data){
   const bar = document.getElementById("trialbar");
   if(!data.createdAt){ bar.textContent = ""; window.canLaunchCall = true; return; }
@@ -441,7 +443,76 @@ window.startCall = async function(withVideo){
   const docId = "chat__" + window.currentChatId;
   await openPeer(docId, true, document.getElementById("remotevideo"));
 };
+// --- Traduction vocale en direct pendant un appel ---
+const LANG_BCP47 = { fr:"fr-FR", en:"en-US", es:"es-ES", zh:"zh-CN", ar:"ar-SA", pt:"pt-PT", de:"de-DE", ee:"en-US" };
+window.voiceTrActive = { chat:false, meet:false };
+window.recognizer = null;
+
+function speakText(text, lang){
+  try{
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LANG_BCP47[lang] || "en-US";
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+window.toggleVoiceTranslate = function(mode){
+  const btn = document.getElementById(mode==="chat" ? "voicetr-btn-1to1" : "voicetr-btn-meet");
+  if(window.voiceTrActive[mode]){
+    window.voiceTrActive[mode] = false;
+    if(window.recognizer) window.recognizer.stop();
+    btn.textContent = "🗣️ Traduction vocale : non";
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ alert("Ton navigateur ne supporte pas la reconnaissance vocale (utilise Chrome)."); return; }
+  window.voiceTrActive[mode] = true;
+  btn.textContent = "🗣️ Traduction vocale : oui";
+  const roomId = mode === "chat" ? window.currentChatId : window.currentMeet;
+  const collName = mode === "chat" ? "chats" : "meetings";
+
+  const rec = new SR();
+  rec.lang = LANG_BCP47[window.myLang] || "fr-FR";
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = async function(e){
+    const text = e.results[e.results.length-1][0].transcript;
+    if(!text || !text.trim()) return;
+    let translations = {};
+    if(translateUrl){
+      try{
+        const res = await fetch(translateUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ text, from: window.myLang }) });
+        const data = await res.json();
+        translations = data.translations || {};
+      }catch(err){}
+    }
+    addDoc(collection(db, collName, roomId, "livecaptions"), { from: window.currentUser.uid, text, translations, ts: serverTimestamp() }).catch(()=>{});
+  };
+  rec.onerror = function(){ if(window.voiceTrActive[mode]){ try{ rec.start(); }catch(e){} } };
+  rec.onend = function(){ if(window.voiceTrActive[mode]){ try{ rec.start(); }catch(e){} } };
+  rec.start();
+  window.recognizer = rec;
+
+  if(!window["_captionsListening_"+roomId]){
+    window["_captionsListening_"+roomId] = true;
+    const q = query(collection(db, collName, roomId, "livecaptions"), orderBy("ts"));
+    let seen = 0;
+    onSnapshot(q, function(snap){
+      const docs = snap.docs;
+      for(let i=seen;i<docs.length;i++){
+        const d = docs[i].data();
+        if(d.from !== window.currentUser.uid){
+          const t = (d.translations && d.translations[window.myLang]) ? d.translations[window.myLang] : d.text;
+          speakText(t, window.myLang);
+        }
+      }
+      seen = docs.length;
+    });
+  }
+};
+
 window.hangUp = function(){
+  if(window.recognizer){ window.voiceTrActive.chat=false; window.recognizer.stop(); }
   const docId = "chat__" + window.currentChatId;
   closePeer(docId);
   if(window.localStream) window.localStream.getTracks().forEach(t=>t.stop());
@@ -522,6 +593,7 @@ window.joinMeetCall = async function(withVideo){
   });
 };
 window.leaveMeetCall = async function(){
+  if(window.recognizer){ window.voiceTrActive.meet=false; window.recognizer.stop(); }
   const code = window.currentMeet;
   if(code){ await deleteDoc(doc(db,"meetings",code,"participants",window.currentUser.uid)).catch(()=>{}); }
   Object.keys(window.meetPeers).forEach(function(id){ closePeer(id); });
