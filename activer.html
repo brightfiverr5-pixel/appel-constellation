@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Activer mon abonnement</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0a0a1f;color:#eef1ff;font:16px/1.5 system-ui,sans-serif;padding:18px;max-width:480px;margin:auto}h1{font-size:22px;color:#00d4ff}input{width:100%;padding:12px;border-radius:10px;border:1px solid #2a2a55;background:#141433;color:#eef1ff;font-size:16px;margin:6px 0}button{width:100%;padding:14px;border:0;border-radius:10px;background:linear-gradient(90deg,#6c5ce7,#00d4ff);color:#fff;font-weight:bold;font-size:16px;margin:10px 0}.m{border:1px solid #00d4ff;background:#141433;border-radius:10px;padding:12px;margin:10px 0}a{color:#00d4ff}</style></head>
+<body><h1>✨ Activer mon abonnement</h1><div id="box">Chargement…</div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,updateDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const PRODUIT="PRD_A_REMPLIR";
+const app=initializeApp({apiKey:"AIzaSyBH0Fn3qz5TMhOwtrR1AV4V6yb_jovWFo8",authDomain:"appel-constellation.firebaseapp.com",projectId:"appel-constellation",storageBucket:"appel-constellation.firebasestorage.app",messagingSenderId:"905518624499",appId:"1:905518624499:web:83e9336223d4943f395186"});
+const auth=getAuth(app),db=getFirestore(app),box=document.getElementById("box");
+const say=t=>{const e=document.getElementById("m");if(e)e.textContent=t};
+onAuthStateChanged(auth,u=>{u?saisie(u):connexion()});
+function connexion(){box.innerHTML='<div class="m">Connecte-toi avec le compte de l’application.</div><input id="em" type="email" placeholder="E-mail"><input id="pw" type="password" placeholder="Mot de passe"><button id="go">Me connecter</button><p id="m"></p>';
+ document.getElementById("go").onclick=async()=>{try{await signInWithEmailAndPassword(auth,document.getElementById("em").value.trim(),document.getElementById("pw").value)}catch(e){say("E-mail ou mot de passe incorrect.")}}}
+function saisie(u){box.innerHTML='<p>Code reçu par e-mail après ton paiement :</p><input id="cd" placeholder="Ton code d’abonnement" autocomplete="off"><button id="ok">Activer</button><p id="m"></p>';
+ document.getElementById("ok").onclick=async()=>{const k=document.getElementById("cd").value.trim();if(!k)return say("Entre ton code.");say("Vérification…");
+  try{const r=await fetch("https://api.chariow.com/v1/licenses/activate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({product_id:PRODUIT,license_key:k,device_identifier:u.uid})});const j=await r.json().catch(()=>({}));
+   if(r.status===404)return say("Code introuvable. Vérifie-le.");if(r.status===400)return say("Ce code est déjà utilisé, expiré ou annulé.");if(!r.ok||!j.data||!j.data.is_valid)return say("Code refusé. Réessaie dans une minute.");
+   const fin=j.data.expires_at||"2099-12-31T00:00:00.000Z";await updateDoc(doc(db,"users",u.uid),{subscribed:true,abonneJusqua:fin});
+   box.innerHTML='<div class="m">✅ Abonnement activé jusqu’au '+new Date(fin).toLocaleDateString("fr-FR")+'.</div><a href="./">Retourner à l’application</a>'}
+  catch(e){say("Connexion impossible. Vérifie internet et réessaie.")}}}
+</script></body></html>
