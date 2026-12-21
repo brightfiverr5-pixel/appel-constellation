@@ -670,6 +670,4 @@ window.markSubscribedByCode = async function(){
   await setDoc(doc(db,"users",snap.data().uid), { subscribed: true }, { merge:true });
   document.getElementById("sub-saved").textContent = "✅ " + snap.data().email + " est maintenant abonné.";
 };
-</script>
-</body>
-</html>
+<script src="installer.js"></script></body></html>
