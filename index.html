@@ -163,8 +163,10 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
     <input id="cfg-trial" type="number" value="7">
     <label>Prix abonnement / mois</label>
     <input id="cfg-price" value="15 €/mois">
-    <label>Lien de paiement</label>
-    <input id="cfg-pay" placeholder="https://...">
+    <label>Paiements</label>
+    <select id="cfg-on"><option value="0">Paiements : période gratuite</option><option value="1">Paiements : actifs</option></select>
+    <label>Lien de paiement Chariow</label>
+    <input id="cfg-pay" value="https://jvrkqpuj.mychariow.com/prd_o2nc1gtj">
     <label>Service de traduction (adresse)</label>
     <input id="cfg-translate" placeholder="https://ton-service-traduction...">
     <label>Nouveau code créateur (laisse vide pour ne pas changer)</label>
@@ -238,7 +240,10 @@ async function checkTrial(data){
   const created = data.createdAt.toDate ? data.createdAt.toDate() : new Date(data.createdAt);
   const diffDays = Math.floor((Date.now()-created.getTime())/86400000);
   const left = trialDays - diffDays;
-  if(data.subscribed){
+  if(!(cfgSnap.exists() && cfgSnap.data().paymentsOn)){
+    bar.textContent = "🎁 Période gratuite pour le moment";
+    window.canLaunchCall = true;
+  } else if(data.subscribed){
     bar.textContent = "✅ Abonnement actif — tu peux lancer des appels";
     window.canLaunchCall = true;
   } else if(left > 0){
@@ -639,6 +644,7 @@ window.checkAdmin = async function(){
     document.getElementById("admin-panel").classList.remove("hidden");
     if(snap.exists()){
       const d = snap.data();
+      document.getElementById("cfg-on").value = d.paymentsOn ? "1" : "0";
       if(d.trialDays) document.getElementById("cfg-trial").value = d.trialDays;
       if(d.price) document.getElementById("cfg-price").value = d.price;
       if(d.payLink) document.getElementById("cfg-pay").value = d.payLink;
@@ -653,6 +659,7 @@ window.saveAdmin = async function(){
     trialDays: parseInt(document.getElementById("cfg-trial").value)||7,
     price: document.getElementById("cfg-price").value,
     payLink: document.getElementById("cfg-pay").value,
+    paymentsOn: document.getElementById("cfg-on").value==="1",
     translateUrl: document.getElementById("cfg-translate").value
   };
   const newCode = document.getElementById("cfg-newcode").value.trim();
