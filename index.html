@@ -718,4 +718,15 @@ window.markSubscribedByCode = async function(){
     }
   });
 })();
+</script><script>
+/* CASE CHARIOW */
+(()=>{
+  const LIEN="https://jvrkqpuj.mychariow.com/prd_o2nc1gtj";
+  const champ=document.getElementById("cfg-pay");
+  const panneau=document.getElementById("admin-panel");
+  champ.previousElementSibling.textContent="Lien de paiement Chariow";
+  const remplir=()=>{if(!champ.value.trim())champ.value=LIEN};
+  remplir();
+  new MutationObserver(()=>setTimeout(remplir,1500)).observe(panneau,{attributes:true});
+})();
 </script></body></html>
