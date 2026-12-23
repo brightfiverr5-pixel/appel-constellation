@@ -700,4 +700,22 @@ window.markSubscribedByCode = async function(){
     if(barre.textContent.startsWith("⏰")&&!barre.querySelector("a"))barre.append(bouton());
   }).observe(barre,{childList:true});
 })();
+</script><script>
+/* SECURITE CHAT */
+(()=>{
+  const html=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML");
+  Object.defineProperty(Element.prototype,"innerHTML",{
+    configurable:true,
+    get:html.get,
+    set(v){
+      if(!this.classList.contains("msg"))return html.set.call(this,v);
+      const s=String(v),i=s.lastIndexOf("<small>");
+      this.textContent=i<0?s:s.slice(0,i);
+      if(i<0)return;
+      const p=document.createElement("small");
+      p.textContent=s.slice(i+7).replace(/<\/small>\s*$/,"");
+      this.append(p);
+    }
+  });
+})();
 </script></body></html>
