@@ -84,6 +84,7 @@ label{font-size:12px;opacity:.7;margin-bottom:4px;display:block}
 <!-- ÉCRAN : Liste des conversations -->
 <div class="screen" id="screen-home">
   <div class="trialbar" id="trialbar"></div>
+  <a href="activer.html" style="display:block;color:var(--acc2);margin-bottom:10px">🔑 Entrer mon code d’abonnement</a>
   <div class="trialbar" style="border-color:var(--acc)">Ton code : <b id="my-code" style="font-size:18px;letter-spacing:2px"></b>
     <button class="secondary" style="width:auto;padding:4px 10px;margin:4px 0 0" onclick="shareMyCode()">Partager mon code</button>
   </div>
@@ -243,7 +244,7 @@ async function checkTrial(data){
   if(!(cfgSnap.exists() && cfgSnap.data().paymentsOn)){
     bar.textContent = "🎁 Période gratuite pour le moment";
     window.canLaunchCall = true;
-  } else if(data.subscribed){
+  } else if(data.subscribed && (!data.abonneJusqua || new Date(data.abonneJusqua) > new Date())){
     bar.textContent = "✅ Abonnement actif — tu peux lancer des appels";
     window.canLaunchCall = true;
   } else if(left > 0){
