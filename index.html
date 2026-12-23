@@ -670,4 +670,34 @@ window.markSubscribedByCode = async function(){
   await setDoc(doc(db,"users",snap.data().uid), { subscribed: true }, { merge:true });
   document.getElementById("sub-saved").textContent = "✅ " + snap.data().email + " est maintenant abonné.";
 };
-</script><script src="installer.js"></script></body></html>
+</script><script src="installer.js"></script><script>
+/* CHARIOW APPEL */
+(()=>{
+  const LIEN="https://jvrkqpuj.mychariow.com/prd_o2nc1gtj";
+  const lien=()=>{const l=(window.payInfo&&window.payInfo.payLink||"").trim();return l.startsWith("https://")?l:LIEN};
+  const bouton=()=>{
+    const a=document.createElement("a");
+    a.textContent="💳 Payer avec Chariow";a.href=lien();a.target="_blank";a.rel="noopener";
+    a.style.cssText="display:block;padding:14px;margin:10px 0;border-radius:10px;background:#ffd966;color:#150f00;font-weight:bold;text-align:center;text-decoration:none";
+    return a;
+  };
+  const avant=window.alert.bind(window);
+  window.alert=m=>{
+    if(!String(m).includes("il faut un abonnement"))return avant(m);
+    if(document.getElementById("pay"))return;
+    const o=document.createElement("div");
+    o.id="pay";
+    o.style.cssText="position:fixed;inset:0;z-index:999;background:#0a0a1f;padding:60px 20px;overflow:auto;text-align:center";
+    const t=document.createElement("p");
+    t.textContent="Pour lancer un appel ou une réunion, il faut un abonnement.";
+    const f=document.createElement("button");
+    f.textContent="Fermer";f.onclick=()=>o.remove();
+    o.append(t,bouton(),f);
+    document.body.append(o);
+  };
+  const barre=document.getElementById("trialbar");
+  new MutationObserver(()=>{
+    if(barre.textContent.startsWith("⏰")&&!barre.querySelector("a"))barre.append(bouton());
+  }).observe(barre,{childList:true});
+})();
+</script></body></html>
